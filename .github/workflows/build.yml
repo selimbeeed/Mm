@@ -4,33 +4,52 @@ name: 67Client Windows Build
 on:
   workflow_dispatch:
   push:
-    branches:
-      - main
+    branches: [main]
 
 jobs:
   build:
     runs-on: windows-latest
 
     steps:
-      - name: Checkout repository
+      - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Set up JDK 21
+      - name: Setup Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
 
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
+      - name: Extract project ZIP
+        shell: pwsh
+        run: |
+          $zip = Get-ChildItem -Path . -Filter "*.zip" -Recurse |
+            Select-Object -First 1
 
-      - name: Build Fabric Mod
-        run: gradle build --stacktrace
+          if (-not $zip) {
+            throw "Project ZIP not found!"
+          }
 
-      - name: Upload JAR files
+          Expand-Archive -Path $zip.FullName -DestinationPath "$env:RUNNER_TEMP/project" -Force
+
+          $gradle = Get-ChildItem "$env:RUNNER_TEMP/project" -Filter "build.gradle" -Recurse |
+            Select-Object -First 1
+
+          if (-not $gradle) {
+            throw "build.gradle not found in ZIP!"
+          }
+
+          "PROJECT_DIR=$($gradle.DirectoryName)" >> $env:GITHUB_ENV
+
+      - name: Build
+        shell: pwsh
+        run: |
+          cd "$env:PROJECT_DIR"
+          gradle build --stacktrace
+
+      - name: Upload JAR
         uses: actions/upload-artifact@v4
         with:
-          name: 67Client-Windows-Build
-          path: |
-            build/libs/*.jar
+          name: 67Client-Build
+          path: ${{ runner.temp }}/project/**/build/libs/*.jar
           if-no-files-found: error
